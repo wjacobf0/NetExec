@@ -1,3 +1,4 @@
+import contextlib
 import paramiko
 import os
 import re
@@ -67,21 +68,19 @@ class ssh(connection):
         self.logger.debug(f"Remote version: {self.remote_version}")
         self.db.add_host(self.host, self.port, self.remote_version)
 
-    def _close_conn(self):
-        try:
-            if self.conn is not None:
+    def close_conn(self):
+        if self.conn is not None:
+            with contextlib.suppress(Exception):
                 self.conn.close()
-        except Exception:
-            pass
         self.conn = None
 
-    def _new_conn(self):
-        self._close_conn()
+    def new_conn(self):
+        self.close_conn()
         self.conn = paramiko.SSHClient()
         self.conn.set_missing_host_key_policy(paramiko.AutoAddPolicy())
 
     def create_conn_obj(self):
-        self._new_conn()
+        self.new_conn()
         try:
             self.conn.connect(self.host, port=self.port, timeout=self.args.ssh_timeout, look_for_keys=False, allow_agent=False)
         except AuthenticationException:
@@ -96,13 +95,10 @@ class ssh(connection):
     def plaintext_login(self, username, password, private_key=""):
         self.username = username
         self.password = password
-        # SSHClient.connect() creates a new Transport on every call without closing
-        # the previous one. Reusing one SSHClient across credential attempts leaves
-        # an open pre-auth connection behind for every failed login, until sshd hits
-        # MaxStartups (default 10:30:100) and starts resetting new connections
-        # ("Error reading SSH protocol banner", "Connection reset by peer").
-        # Use a fresh connection per attempt and close it on failure.
-        self._new_conn()
+        # SSHClient.connect() opens a new Transport without closing the old one, so reusing
+        # one client leaks a pre-auth connection per failed login until sshd's MaxStartups
+        # limit resets new connections: https://man.openbsd.org/sshd_config#MaxStartups
+        self.new_conn()
         success = False
         try:
             if self.args.key_file or private_key:
@@ -172,7 +168,7 @@ class ssh(connection):
             self.logger.exception(e)
         finally:
             if not success:
-                self._close_conn()
+                self.close_conn()
         return False
 
     def check_shell(self, cred_id):
