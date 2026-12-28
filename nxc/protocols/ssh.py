@@ -1,3 +1,4 @@
+import contextlib
 import paramiko
 import os
 import re
@@ -67,9 +68,19 @@ class ssh(connection):
         self.logger.debug(f"Remote version: {self.remote_version}")
         self.db.add_host(self.host, self.port, self.remote_version)
 
-    def create_conn_obj(self):
+    def close_conn(self):
+        if self.conn is not None:
+            with contextlib.suppress(Exception):
+                self.conn.close()
+        self.conn = None
+
+    def new_conn(self):
+        self.close_conn()
         self.conn = paramiko.SSHClient()
         self.conn.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+
+    def create_conn_obj(self):
+        self.new_conn()
         try:
             self.conn.connect(self.host, port=self.port, timeout=self.args.ssh_timeout, look_for_keys=False, allow_agent=False)
         except AuthenticationException:
@@ -84,6 +95,11 @@ class ssh(connection):
     def plaintext_login(self, username, password, private_key=""):
         self.username = username
         self.password = password
+        # SSHClient.connect() opens a new Transport without closing the old one, so reusing
+        # one client leaks a pre-auth connection per failed login until sshd's MaxStartups
+        # limit resets new connections: https://man.openbsd.org/sshd_config#MaxStartups
+        self.new_conn()
+        success = False
         try:
             if self.args.key_file or private_key:
                 self.logger.debug(f"Logging {self.host} with username: {username}, keyfile: {self.args.key_file}")
@@ -123,6 +139,7 @@ class ssh(connection):
             secret = process_secret(self.password) if not self.args.key_file else f"{process_secret(self.password)} (keyfile: {self.args.key_file})"
             display_shell_access = f"{self.uac}{self.server_os_platform}{' - Shell access!' if self.shell_access else ''}"
             self.logger.success(f"{self.username}:{process_secret(secret)} {self.mark_pwned()} {highlight(display_shell_access)}")
+            success = True
             return True
         except AuthenticationException as e:
             if "Private key file is encrypted" in str(e):
@@ -149,7 +166,9 @@ class ssh(connection):
             self.logger.fail(f"{username}:{process_secret(password)} Connection timed out")
         except Exception as e:
             self.logger.exception(e)
-            self.conn.close()
+        finally:
+            if not success:
+                self.close_conn()
         return False
 
     def check_shell(self, cred_id):
