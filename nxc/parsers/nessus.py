@@ -14,6 +14,7 @@ protocol_dict = {
     "wmi": {"ports": [135], "services": ["epmap"]},
     "nfs": {"ports": [2049], "services": ["rpc-nfs", "nfs"]},
     "psql": {"ports": [5432], "services": ["psql"]},
+    "mysql": {"ports": [3306], "services": ["mysql"]},
 }
 
 
