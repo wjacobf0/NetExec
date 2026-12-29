@@ -66,7 +66,16 @@ class mysql(connection):
             length = struct.unpack("<I", read_exact(s, 4)[:3] + b"\x00")[0]
             body = read_exact(s, length)
 
-            if not body or body[0] != 0x0A:  # only the HandshakeV10 greeting is parsed
+            if not body:
+                return False
+
+            if body[0] == 0xFF:  # pre-auth ERROR packet (no SQL-state), e.g. host not allowed or too many connections
+                code = struct.unpack("<H", body[1:3])[0]
+                message = body[3:].decode(errors="replace")
+                self.logger.fail(f"MySQL error {code}: {message}")
+                return False
+
+            if body[0] != 0x0A:  # only the HandshakeV10 greeting is parsed
                 return False
 
             end = body.index(b"\x00", 1)
