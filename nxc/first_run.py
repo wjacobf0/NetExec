@@ -7,7 +7,7 @@ from nxc.database import initialize_db
 from nxc.logger import nxc_logger
 
 
-def first_run_setup(logger=nxc_logger):
+def first_run_setup(logger=nxc_logger, init_db=True):
     if not exists(NXC_PATH):
         logger.display("First time use detected")
         logger.display("Creating home directory structure")
@@ -38,7 +38,8 @@ def first_run_setup(logger=nxc_logger):
             logger.display(f"Creating missing folder logs/{subfolder}")
             mkdir(path_join(NXC_PATH, f"logs/{subfolder}"))
 
-    initialize_db()
+    if init_db:
+        initialize_db()
 
     if not exists(CONFIG_PATH):
         logger.display("Copying default configuration file")

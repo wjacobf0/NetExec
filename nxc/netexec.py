@@ -13,7 +13,7 @@ from nxc.paths import NXC_PATH, WORKSPACE_DIR
 from nxc.console import nxc_console
 from nxc.logger import nxc_logger
 from nxc.config import nxc_config, nxc_workspace, config_log
-from nxc.database import create_db_engine
+from nxc.database import create_db_engine, initialize_db
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import asyncio
 from nxc.helpers import powershell
@@ -80,8 +80,10 @@ def ctrl_c(sig, frame):
 
 def main():
     signal.signal(signal.SIGINT, ctrl_c)
-    first_run_setup(nxc_logger)
+    # Defer database initialization until after argument parsing so --help/--version do not create protocol databases
+    first_run_setup(nxc_logger, init_db=False)
     args, version_info = gen_cli_args()
+    initialize_db()
 
     # if these are the same, it might double log to file (two FileHandlers will be added)
     # but this should never happen by accident

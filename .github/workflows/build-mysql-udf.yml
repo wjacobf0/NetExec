@@ -1,0 +1,61 @@
+name: Build MySQL sys_eval UDF
+
+# Builds the four lib_mysqludf_sys_*.{so,dll} libraries from
+# nxc/data/mysql_udf/src/mysql_sys_eval.c and uploads them as artifacts.
+# Download them and commit into nxc/data/mysql_udf/ so `nxc mysql -x` works
+# without --udf-path.
+
+on:
+  workflow_dispatch:
+
+defaults:
+  run:
+    working-directory: nxc/data/mysql_udf/src
+
+jobs:
+  linux:
+    name: Build Linux UDF
+    # Oldest supported runner so the .so loads against servers with older glibc
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y gcc gcc-multilib libc6-dev-i386 default-libmysqlclient-dev
+      - name: Build 64-bit and 32-bit libraries
+        run: |
+          make linux64
+          make linux32
+      - name: Upload libraries
+        uses: actions/upload-artifact@v4
+        with:
+          name: mysql-udf-linux
+          path: |
+            nxc/data/mysql_udf/lib_mysqludf_sys_64.so
+            nxc/data/mysql_udf/lib_mysqludf_sys_32.so
+
+  windows:
+    name: Build Windows UDF (${{ matrix.arch }})
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        include:
+          - arch: x64
+            out: lib_mysqludf_sys_64.dll
+          - arch: x86
+            out: lib_mysqludf_sys_32.dll
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install MariaDB Connector/C headers (for mysql.h)
+        run: vcpkg install libmariadb:${{ matrix.arch }}-windows
+      - name: Set up MSVC (${{ matrix.arch }})
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Build DLL
+        shell: cmd
+        run: cl /LD /O2 /I "%VCPKG_INSTALLATION_ROOT%\installed\${{ matrix.arch }}-windows\include\mariadb" mysql_sys_eval.c /Fe:..\${{ matrix.out }}
+      - name: Upload library
+        uses: actions/upload-artifact@v4
+        with:
+          name: mysql-udf-windows-${{ matrix.arch }}
+          path: nxc/data/mysql_udf/${{ matrix.out }}
