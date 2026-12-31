@@ -37,6 +37,7 @@ jobs:
     name: Build Windows UDF (${{ matrix.arch }})
     runs-on: windows-latest
     strategy:
+      fail-fast: false
       matrix:
         include:
           - arch: x64
@@ -45,15 +46,20 @@ jobs:
             out: lib_mysqludf_sys_32.dll
     steps:
       - uses: actions/checkout@v4
-      - name: Install MariaDB Connector/C headers (for mysql.h)
-        run: vcpkg install libmariadb:${{ matrix.arch }}-windows
+      - name: Locate MySQL headers (preinstalled on the runner)
+        shell: pwsh
+        run: |
+          $inc = Get-ChildItem 'C:\Program Files\MySQL\MySQL Server *\include' -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $inc) { throw 'MySQL development headers not found on the runner' }
+          Write-Host "MySQL include: $($inc.FullName)"
+          "MYSQL_INCLUDE=$($inc.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
       - name: Set up MSVC (${{ matrix.arch }})
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: ${{ matrix.arch }}
       - name: Build DLL
         shell: cmd
-        run: cl /LD /O2 /I "%VCPKG_INSTALLATION_ROOT%\installed\${{ matrix.arch }}-windows\include\mariadb" mysql_sys_eval.c /Fe:..\${{ matrix.out }}
+        run: cl /nologo /LD /O2 /I "%MYSQL_INCLUDE%" mysql_sys_eval.c /Fe:..\${{ matrix.out }}
       - name: Upload library
         uses: actions/upload-artifact@v4
         with:
